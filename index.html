@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema Educativo Inteligente</title>
+    <!-- Carga de Tailwind CSS para un diseño moderno y responsive -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'primary': '#4CAF50', // Verde para el acento
+                        'secondary': '#2196F3', // Azul para el chat
+                        'bg-light': '#f7f9fc',
+                        'card-light': '#ffffff',
+                        'gemini-purple': '#8E2DE2', // Color para el botón LLM
+                        'dark-bg': '#1f2937', // Fondo oscuro principal (Solo para Sidebar y Chat BG)
+                        'dark-card': '#374151', // Fondo oscuro de tarjetas (Solo para Sidebar y Chat BG)
+                        'accent-green': '#34d399', // Verde de acento
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Fuentes */
+        body { font-family: 'Inter', sans-serif; }
+        /* Estilos generales de la aplicación */
+        .app-bg { background-color: var(--tw-colors-dark-bg); }
+        .sidebar-bg { background-color: #111827; }
+        .card-bg { background-color: var(--tw-colors-dark-card); }
+        .text-light { color: #f3f4f6; }
+        .text-accent { color: var(--tw-colors-accent-green); }
+
+        /* Estilos personalizados para el scrollbar en el chat */
+        .chat-body::-webkit-scrollbar { width: 8px; }
+        .chat-body::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 4px; }
+        .chat-body::-webkit-scrollbar-thumb:hover { background: #6b7280; }
+        .chat-body { scrollbar-width: thin; scrollbar-color: #4b5563 #1f2937; }
+
+        /* Estilo para manejar la superposición del chat */
+        .main-content-padding {
+            padding-right: 26rem; /* Deja espacio a la derecha para el chat widget (ancho 96 + margen) */
+        }
+
+        /* Clase para chat minimizado */
+        .chat-widget.minimized {
+            height: auto !important;
+            max-height: 4rem; /* Altura mínima para el botón flotante */
+            width: 4rem; /* Ancho mínimo para el botón flotante */
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+        }
+        .chat-widget.minimized #chat-header {
+            padding: 0;
+            justify-content: center;
+        }
+        .chat-widget.minimized #chat-header span:not(.chat-icon) {
+            display: none;
+        }
+        .chat-widget.minimized #chat-body,
+        .chat-widget.minimized .chat-input {
+            display: none;
+        }
+
+        /* Estilo para los elementos de concepto generados */
+        .concept-card {
+            border-left: 4px solid var(--tw-colors-secondary);
+        }
+
+        /* Estilo para la animación de carga de tokens */
+        @keyframes loading-dots {
+            0%, 80%, 100% { opacity: 0; }
+            40% { opacity: 1; }
+        }
+        .ai-loading-dot {
+            animation: loading-dots 1.5s infinite;
+        }
+        .ai-loading-dot:nth-child(2) { animation-delay: 0.2s; }
+        .ai-loading-dot:nth-child(3) { animation-delay: 0.4s; }
+
+    </style>
+</head>
+<body class="bg-white min-h-screen flex text-gray-800">
+
+    <!-- 1. Panel Lateral: Carga de Materiales y Navegación -->
+    <div class="w-72 sidebar-bg text-white p-6 flex flex-col shadow-2xl">
+        <h1 class="text-3xl font-extrabold mb-8 text-accent-green">Tutor IA <span class="text-xl font-light text-gray-400"></span></h1>
+
+        <!-- Área de Carga de Archivos -->
+        <div id="upload-zone" class="upload-area border-2 border-dashed border-accent-green/50 card-bg p-6 rounded-xl text-center cursor-pointer transition hover:bg-gray-700/50" onclick="document.getElementById('file-upload').click()">
+            <svg class="w-8 h-8 mx-auto mb-2 text-accent-green" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+            <p class="font-semibold text-lg text-white">Cargar Materiales</p>
+            <p class="text-xs text-gray-400">PDF, DOCX, PPTX, XLSX, Video</p>
+            <input type="file" id="file-upload" class="hidden" accept=".pdf, .txt, .docx, .pptx, .xlsx, .mp4" onchange="handleFileUpload(event)">
+        </div>
+        
+        <!-- Nuevo: Medidor de Enfoque de Estudio (Gamificación) -->
+        <div class="mt-8 p-4 card-bg rounded-xl shadow-lg border border-gray-700">
+            <h2 class="text-lg font-bold text-accent-green mb-2">⚡ Medidor de Enfoque</h2>
+            <div class="w-full bg-gray-700 rounded-full h-2.5">
+                <div id="focus-meter" class="bg-primary h-2.5 rounded-full" style="width: 45%; transition: width 0.5s;"></div>
+            </div>
+            <p class="text-sm text-gray-400 mt-2">Nivel de Concentración: <span id="focus-level">Medio</span></p>
+        </div>
+        
+        <div class="mt-8 flex-1 overflow-y-auto">
+            <h2 class="text-lg font-semibold mb-3">📚 Archivos Cargados</h2>
+            <div id="material-list" class="space-y-2">
+                <!-- Los archivos cargados aparecerán aquí -->
+                <div id="placeholder-material" class="flex items-center p-3 bg-gray-700 rounded-lg">
+                    <svg class="w-5 h-5 mr-3 text-yellow-300" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.414L16.586 7A2 2 0 0117 8.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clip-rule="evenodd"></path></svg>
+                    <span class="text-sm text-gray-300">Ejemplo.pdf (Simulado)</span>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 2. Contenido Principal: Resumen y Reforzamiento -->
+    <div class="flex-1 flex flex-col p-8 main-content-padding bg-white">
+        <header class="mb-8 pb-4 border-b border-gray-300">
+            <h2 class="text-2xl font-bold text-gray-800">Panel de Estudio Inteligente</h2>
+            <p class="text-sm text-gray-600">Analiza tus materiales y recibe apoyo personalizado.</p>
+        </header>
+
+        <!-- Contenedor Principal de Pestañas -->
+        <div class="flex-1 flex flex-col">
+            <!-- Barra de Pestañas -->
+            <div class="flex border-b border-gray-300 mb-6">
+                <button id="tab-summary" onclick="setActiveTab('summary')" class="tab p-3 font-semibold text-center text-accent-green border-b-2 border-accent-green transition duration-300">Resumen IA</button>
+                <button id="tab-reinforcement" onclick="setActiveTab('reinforcement')" class="tab p-3 font-semibold text-center text-gray-600 border-b-2 border-transparent hover:text-gray-800 hover:border-gray-500 transition duration-300">Reforzamiento Adaptativo</button>
+            </div>
+
+            <!-- Contenido del Resumen -->
+            <div id="content-summary" class="bg-white p-6 rounded-xl shadow-md flex-1 overflow-auto border border-gray-200">
+                <h3 class="text-xl font-bold mb-4 text-gray-800">Informe de IA: <span id="summary-filename" class="text-secondary font-normal"> </span></h3>
+                <div id="summary-loading" class="text-center py-10 hidden">
+                    <div class="flex justify-center items-center space-x-2 mb-4">
+                        <div class="ai-loading-dot w-3 h-3 bg-accent-green rounded-full"></div>
+                        <div class="ai-loading-dot w-3 h-3 bg-accent-green rounded-full"></div>
+                        <div class="ai-loading-dot w-3 h-3 bg-accent-green rounded-full"></div>
+                    </div>
+                    <p class="text-gray-600">Generando tokens de conocimiento. Esto puede tardar unos segundos...</p>
+                </div>
+                <div id="summary-content" class="text-gray-800 leading-relaxed overflow-y-auto h-full">
+                    <p class="mb-4">Sube un archivo para que la IA lo analice y genere un informe estructurado aquí.</p>
+                </div>
+                
+                <!-- Botón Gemini para Generar y Leer Ejercicios -->
+                <button id="btn-generate-questions" onclick="generateAndReadQuestions()" class="mt-4 bg-gemini-purple text-white py-2 px-4 rounded-lg shadow-md hover:bg-gemini-purple/90 transition disabled:opacity-50">
+                    ✨ Generar y Leer Preguntas Clave (TTS)
+                </button>
+                <div id="questions-output" class="mt-4 p-4 bg-gray-100 border-l-4 border-yellow-500 text-gray-800 rounded-lg hidden">
+                    <p class="font-semibold mb-2">Preguntas Generadas:</p>
+                    <ul id="questions-list" class="list-disc ml-5 space-y-1"></ul>
+                </div>
+
+            </div>
+
+            <!-- Contenido de Reforzamiento (Análisis de Conceptos) -->
+            <div id="content-reinforcement" class="bg-white p-6 rounded-xl shadow-md flex-1 overflow-auto hidden border border-gray-200">
+                <h3 class="text-xl font-bold mb-4 text-secondary">🧠 Reforzamiento Adaptativo: Análisis de Conceptos Clave</h3>
+                <div id="reinforcement-area" class="space-y-4">
+                    <p class="text-gray-600 mb-4">
+                        Haz clic a continuación para que la IA analice el resumen de tu material e identifique los términos más importantes, proporcionando definiciones claras y ejemplos.
+                    </p>
+                    <button id="btn-analyze-concepts" onclick="analyzeConcepts()" class="bg-secondary text-white py-2 px-4 rounded-lg shadow-md hover:bg-blue-700 transition disabled:opacity-50">
+                        ✨ Analizar Conceptos Clave
+                    </button>
+                    <div id="concepts-loading" class="text-center py-5 hidden">
+                        <svg class="animate-spin h-6 w-6 text-secondary mx-auto mb-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                        <p class="text-gray-600">Identificando términos técnicos...</p>
+                    </div>
+                    
+                    <div id="concepts-output" class="mt-6 space-y-4">
+                        <!-- Las tarjetas de concepto aparecerán aquí -->
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- 3. Chat Interactivo con IA (Flotante) -->
+    <div id="chat-widget" class="chat-widget fixed bottom-6 right-6 w-96 h-96 card-bg rounded-xl shadow-2xl flex flex-col overflow-hidden border border-secondary transition-all">
+        <div id="chat-header" onclick="toggleChat()" class="chat-header bg-secondary text-white p-4 font-bold text-lg flex justify-between items-center cursor-pointer">
+            <span class="flex items-center chat-icon">
+                <svg class="w-6 h-6 mr-2" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M2 5a2 2 0 012-2h12a2 2 0 012 2v8a2 2 0 01-2 2H9l-4 4v-4H4a2 2 0 01-2-2V5z"></path></svg>
+                <span class="text-base font-bold">Tutor IA</span>
+            </span>
+            <span id="chat-context" class="text-sm font-normal opacity-80">[Sin Contexto]</span>
+            <button class="text-xl font-bold p-0 m-0 leading-none hover:text-gray-300 transition duration-200">
+                −
+            </button>
+        </div>
+        <div id="chat-body" class="chat-body flex-1 p-4 space-y-4 overflow-y-auto bg-gray-800">
+            <!-- Mensajes iniciales -->
+            <div class="flex justify-start">
+                <div class="bg-gray-700 text-white p-3 rounded-xl rounded-tl-none max-w-xs shadow-md">
+                    ¡Hola! Carga un material para comenzar. ¡Pregúntame cualquier cosa!
+                </div>
+            </div>
+        </div>
+        <div class="chat-input p-4 border-t border-gray-700 flex card-bg">
+            <input type="text" id="chat-query" placeholder="Pregunta a la IA sobre tus materiales..." class="flex-1 p-3 border border-gray-600 rounded-l-xl focus:outline-none focus:ring-2 focus:ring-secondary bg-gray-700 text-white placeholder-gray-400" onkeydown="handleChatKeyDown(event)">
+            <button onclick="sendChatQuery()" class="bg-secondary text-white p-3 rounded-r-xl hover:bg-blue-700 transition duration-200">
+                Enviar
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // CONFIGURACIÓN CLAVE
+        const API_BASE_URL = "http://localhost:8000/api"; // Endpoint para el resumen (Backend Python)
+        // La clave se inserta directamente en el Backend (main.py) y se usa aquí para llamadas directas.
+        const GEMINI_API_KEY = "AIzaSyDpnG3JTPec0VGhRk4qW9HxjNNt9OkavB0"; 
+        const LLM_TEXT_MODEL = 'gemini-2.5-flash-preview-09-2025';
+        const LLM_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+        
+        // --- UTILIDADES TTS (PCM a WAV) ---
+        function base64ToArrayBuffer(base64) {
+            const binaryString = atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        function pcmToWav(pcm16, sampleRate) {
+            const buffer = new ArrayBuffer(44 + pcm16.length * 2);
+            const view = new DataView(buffer);
+
+            // RIFF identifier 'RIFF'
+            writeString(view, 0, 'RIFF');
+            // file length (excluding RIFF identifier and file length)
+            view.setUint32(4, 36 + pcm16.length * 2, true);
+            // RIFF format 'WAVE'
+            writeString(view, 8, 'WAVE');
+            // format chunk identifier 'fmt '
+            writeString(view, 12, 'fmt ');
+            // format chunk length
+            view.setUint32(16, 16, true);
+            // sample format (raw PCM)
+            view.setUint16(20, 1, true);
+            // channel count
+            view.setUint16(22, 1, true);
+            // sample rate
+            view.setUint32(24, sampleRate, true);
+            // byte rate (sample rate * block align)
+            view.setUint32(28, sampleRate * 2, true);
+            // block align (channels * bytes per sample)
+            view.setUint16(32, 2, true);
+            // bits per sample
+            view.setUint16(34, 16, true);
+            // data chunk identifier 'data'
+            writeString(view, 36, 'data');
+            // data chunk length (bytes)
+            view.setUint32(40, pcm16.length * 2, true);
+
+            // Write PCM data
+            for (let i = 0; i < pcm16.length; i++) {
+                view.setInt16(44 + i * 2, pcm16[i], true);
+            }
+
+            return new Blob([view], { type: 'audio/wav' });
+        }
+
+        function writeString(view, offset, string) {
+            for (let i = 0; i < string.length; i++) {
+                view.setUint8(offset + i, string.charCodeAt(i));
+            }
+        }
+
+        function playAudio(blob) {
+            const audioUrl = URL.createObjectURL(blob);
+            const audio = new Audio(audioUrl);
+            audio.play();
+        }
+        
+        // --- UTILIDAD DE REINTENTOS PARA LLAMADAS A LA API ---
+        async function fetchWithRetry(url, options, maxRetries = 3, delay = 1000) {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.status === 429 && i < maxRetries - 1) {
+                        // Too Many Requests, retry with exponential backoff
+                        await new Promise(resolve => setTimeout(resolve, delay * Math.pow(2, i)));
+                        continue;
+                    }
+                    return response;
+                } catch (error) {
+                    if (i === maxRetries - 1) throw error;
+                    await new Promise(resolve => setTimeout(resolve, delay * Math.pow(2, i)));
+                }
+            }
+        }
+        
+        /**
+         * Limpia el texto de marcas de Markdown y caracteres de ruido (para chat y resumen).
+         */
+        function cleanMarkdown(text) {
+            // 1. Elimina asteriscos de negrita/itálica: **texto** -> texto
+            text = text.replace(/\*\*/g, '');
+            text = text.replace(/\*/g, ''); 
+            // 2. Elimina títulos Markdown: ### Titulo -> Titulo
+            text = text.replace(/^(#+\s*)/gm, '');
+            // 3. Elimina separadores de tablas/ruido: | y ---
+            text = text.replace(/\|/g, ''); 
+            text = text.replace(/^-{3,}/gm, '');
+            // 4. Elimina guiones iniciales si están solos (ruido de lista)
+            text = text.replace(/^- /gm, ''); 
+
+            return text.trim();
+        }
+
+        /**
+         * Aplica formato HTML (h3, p, ul/li) basado en la estructura del texto limpio.
+         * Mejorado para detectar títulos de forma más agresiva.
+         */
+        function formatTextToHtml(text) {
+            if (!text) return '';
+
+            let textCleaned = cleanMarkdown(text);
+            let lines = textCleaned.split('\n');
+            let html = '';
+            let inList = false;
+
+            lines.forEach(line => {
+                line = line.trim();
+                if (line === '') return;
+
+                // 1. Detección de Lista (usa el guion/punto como marcador)
+                const isListItem = line.match(/^(\s*[\-•]\s*|\s*\d+\.\s*)/);
+
+                if (isListItem) {
+                    if (!inList) {
+                        html += '<ul class="list-disc ml-5 space-y-1 my-2">';
+                        inList = true;
+                    }
+                    let listItemContent = line.replace(/^(\s*[\-•]\s*|\s*\d+\.\s*)/, '').trim();
+                    html += `<li class="text-gray-800">${listItemContent}</li>`; // CAMBIO DE TEXTO: De white a dark
+                } else {
+                    if (inList) {
+                        html += '</ul>';
+                        inList = false;
+                    }
+                    
+                    // 2. Detección de Títulos/Subtítulos (Mejora de Detección)
+                    
+                    // Patrón de Título Principal (e.g., I. Tema Central, Título:), incluye Romanos y Árabes al inicio
+                    const isPrincipalTitle = line.length < 80 && (
+                        line.endsWith(':') || 
+                        line.match(/^[IVX]+\.\s/) || // Roman Numerals (I. II. III.)
+                        line.match(/^\d+\.\s/) // Arabic Numerals (1. 2. 3.)
+                    );
+                    
+                    // Patrón de Subtítulo (e.g., Tema: Justificación:, Líneas cortas que inician con mayúscula)
+                    const isSecondaryTitle = line.length < 100 && (
+                        line.endsWith(':') ||
+                        (line.split(' ').length < 15 && line.charAt(0) === line.charAt(0).toUpperCase())
+                    );
+                    
+                    if (isPrincipalTitle) {
+                        // Título de sección fuerte (Ej: I. Eje Central de la Investigación)
+                        html += `<p class="text-xl font-extrabold mt-4 mb-2 text-accent-green">${line}</p>`;
+                    } else if (isSecondaryTitle) {
+                        // Subtítulos/Énfasis (Ej: Justificación:, Problema y Objetivo General)
+                        html += `<p class="text-lg font-bold mt-3 mb-1 text-gray-800">${line}</p>`; // CAMBIO DE TEXTO: De gray-200 a dark
+                    } else {
+                        // Párrafo normal
+                        html += `<p class="mb-3 text-gray-800">${line}</p>`; // CAMBIO CRÍTICO: De text-white a text-gray-800
+                    }
+                }
+            });
+
+            if (inList) {
+                html += '</ul>'; // Cierra la lista si termina abruptamente
+            }
+
+            return html;
+        }
+
+        /**
+         * Maneja la subida de archivos y llama al endpoint de resumen.
+         */
+        async function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const materialList = document.getElementById('material-list');
+            const summaryContent = document.getElementById('summary-content');
+            const summaryLoading = document.getElementById('summary-loading');
+            const summaryFilename = document.getElementById('summary-filename');
+            const chatContext = document.getElementById('chat-context');
+            const btnQuestions = document.getElementById('btn-generate-questions');
+            const btnConcepts = document.getElementById('btn-analyze-concepts');
+            
+            // 1. Mostrar estado de carga
+            summaryContent.innerHTML = ''; // Usamos innerHTML para el HTML formateado
+            summaryLoading.classList.remove('hidden');
+            summaryFilename.textContent = file.name;
+            chatContext.textContent = `[Contexto: ${file.name.substring(0, 15)}...]`;
+            btnQuestions.disabled = true;
+            if (btnConcepts) btnConcepts.disabled = true;
+
+            // 2. Preparar FormData para la solicitud POST
+            const formData = new FormData();
+            formData.append('file', file);
+
+            // 3. Simular la adición del archivo a la lista
+            const placeholder = document.getElementById('placeholder-material');
+            if (placeholder) placeholder.remove();
+
+            const newMaterial = document.createElement('div');
+            newMaterial.className = 'flex items-center p-3 bg-primary/20 text-primary rounded-lg';
+            newMaterial.innerHTML = `<svg class="w-5 h-5 mr-3" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.414L16.586 7A2 2 0 0117 8.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clip-rule="evenodd"></path></svg><span class="text-sm">${file.name} (Procesando...)</span>`;
+            materialList.prepend(newMaterial);
+
+            try {
+                // 4. Realizar la solicitud POST al endpoint de FastAPI (para resumen local)
+                const response = await fetchWithRetry(`${API_BASE_URL}/summarize/`, {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.detail || `Error del servidor: ${response.status}`);
+                }
+
+                const data = await response.json();
+                
+                // 5. Mostrar el resumen y aplicar formato
+                const formattedHtml = formatTextToHtml(data.summary);
+                summaryContent.innerHTML = formattedHtml;
+                btnQuestions.disabled = false;
+                if (btnConcepts) btnConcepts.disabled = false;
+
+                newMaterial.classList.remove('bg-primary/20', 'text-primary');
+                newMaterial.classList.add('bg-gray-700', 'text-white');
+                newMaterial.querySelector('span').textContent = `${data.filename} (Listo)`;
+
+            } catch (error) {
+                // 6. Manejo de errores
+                console.error("Error al resumir el archivo:", error);
+                summaryContent.innerHTML = `<p class="text-red-800">❌ Error al procesar el material: ${error.message}. Asegúrate de que el archivo no esté vacío y el servidor de IA esté activo.</p>`;
+                newMaterial.classList.remove('bg-primary/20', 'text-primary');
+                newMaterial.classList.add('bg-red-500', 'text-white');
+                newMaterial.querySelector('span').textContent = `${file.name} (Error)`;
+                chatContext.textContent = `[Error en Carga]`;
+
+            } finally {
+                summaryLoading.classList.add('hidden');
+                document.getElementById('file-upload').value = ''; // Limpiar input para permitir nueva carga
+            }
+        }
+        
+        // --- CHAT FUNCTIONS ---
+
+        function handleChatKeyDown(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault(); // Previene el salto de línea por defecto
+                sendChatQuery();
+            }
+        }
+
+        function toggleChat(forceMinimize = false) {
+            const chatWidget = document.getElementById('chat-widget');
+            const toggleButton = document.querySelector('#chat-header button');
+            if (forceMinimize || !chatWidget.classList.contains('minimized')) {
+                 chatWidget.classList.add('minimized');
+                 toggleButton.textContent = '+';
+            } else {
+                chatWidget.classList.remove('minimized');
+                toggleButton.textContent = '−';
+            }
+        }
+
+        /**
+         * Maneja el chat interactivo usando el API de Gemini (Feature 1).
+         */
+        async function sendChatQuery() {
+            const queryInput = document.getElementById('chat-query');
+            const chatBody = document.getElementById('chat-body');
+            const userQuery = queryInput.value.trim();
+            if (!userQuery) return;
+
+            const contextName = document.getElementById('summary-filename').textContent;
+            
+            // 1. Mostrar mensaje del usuario
+            chatBody.innerHTML += `
+                <div class="flex justify-end">
+                    <div class="bg-secondary text-white p-3 rounded-xl rounded-br-none max-w-xs shadow-md">
+                        ${userQuery}
+                    </div>
+                </div>
+            `;
+            chatBody.scrollTop = chatBody.scrollHeight;
+            queryInput.value = '';
+
+            // 2. Mostrar indicador de tipeo de la IA
+            const typingIndicator = document.createElement('div');
+            typingIndicator.className = 'flex justify-start';
+            typingIndicator.innerHTML = `
+                <div id="ai-typing" class="bg-gray-700 text-gray-500 p-3 rounded-xl rounded-tl-none max-w-xs shadow-md animate-pulse">
+                    ...
+                </div>
+            `;
+            chatBody.appendChild(typingIndicator);
+            chatBody.scrollTop = chatBody.scrollHeight;
+
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${LLM_TEXT_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+            
+            const systemPrompt = `Actúa como un tutor académico especializado. Responde a la pregunta del estudiante de manera concisa y referenciando el contexto de su material cargado (ej: '${contextName}') para darle relevancia, si aplica. Utiliza información del mundo real (si se requiere) y proporciona una explicación clara, ejemplos, o sugerencias de reforzamiento. Responde en español.`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                tools: [{ "google_search": {} }],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+            };
+
+            try {
+                // 3. Realizar solicitud POST a Gemini
+                const response = await fetchWithRetry(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) throw new Error("Error en la respuesta de Gemini.");
+                
+                const result = await response.json();
+                const candidate = result.candidates?.[0];
+                let aiResponse = "No se pudo generar una respuesta clara.";
+
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    // Limpieza específica del chat para evitar **asteriscos**
+                    aiResponse = cleanMarkdown(candidate.content.parts[0].text); 
+                }
+
+                // 4. Mostrar respuesta de la IA
+                document.getElementById('ai-typing').parentElement.remove(); // Eliminar indicador de tipeo
+                
+                chatBody.innerHTML += `
+                    <div class="flex justify-start">
+                        <div class="bg-gray-700 text-white p-3 rounded-xl rounded-tl-none max-w-xs shadow-md whitespace-pre-wrap">
+                            ${aiResponse}
+                        </div>
+                    </div>
+                `;
+                chatBody.scrollTop = chatBody.scrollHeight;
+            } catch (error) {
+                console.error("Error en la interacción del chat (Gemini):", error);
+                document.getElementById('ai-typing').parentElement.remove();
+                chatBody.innerHTML += `
+                    <div class="flex justify-start">
+                        <div class="bg-red-500 text-white p-3 rounded-xl rounded-tl-none max-w-xs shadow-md">
+                            Error: Fallo al conectar con el servicio LLM.
+                        </div>
+                    </div>
+                `;
+                chatBody.scrollTop = chatBody.scrollHeight;
+            }
+        }
+
+        // --- CONCEPTS AND TTS FUNCTIONS ---
+
+        /**
+         * Genera preguntas basadas en el resumen y usa TTS para leerlas (Feature 2).
+         */
+        async function generateAndReadQuestions() {
+            const summaryText = document.getElementById('summary-content').textContent;
+            const outputDiv = document.getElementById('questions-output');
+            const questionsList = document.getElementById('questions-list');
+            const btn = document.getElementById('btn-generate-questions');
+
+            if (summaryText.includes('Sube un archivo') || summaryText.includes('Error')) {
+                alert('Por favor, sube un material de estudio y espera que se genere el resumen primero.');
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = '✨ Generando Preguntas y Audio...';
+            outputDiv.classList.add('hidden');
+            questionsList.innerHTML = '<li class="text-gray-500">Generando preguntas...</li>';
+            outputDiv.classList.remove('hidden');
+
+            const textGenerationUrl = `https://generativelanguage.googleapis.com/v1beta/models/${LLM_TEXT_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+            const ttsGenerationUrl = `https://generativelanguage.googleapis.com/v1beta/models/${LLM_TTS_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+            
+            const prompt = `Genera un listado numerado (1., 2., 3., etc.) de 3 preguntas clave y de nivel avanzado basadas en el siguiente texto de resumen: \n\n${summaryText}`;
+
+            try {
+                // 1. Generar Preguntas (LLM)
+                const textPayload = {
+                    contents: [{ parts: [{ text: prompt }] }],
+                    systemInstruction: { parts: [{ text: "Responde únicamente con el listado numerado de preguntas." }] }
+                };
+
+                const textResponse = await fetchWithRetry(textGenerationUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(textPayload)
+                });
+                
+                if (!textResponse.ok) throw new Error("Fallo en la generación de texto.");
+                
+                const textResult = await textResponse.json();
+                const questionText = textResult.candidates?.[0]?.content?.parts?.[0]?.text || "No se pudieron generar las preguntas.";
+                
+                // Limpiar y mostrar las preguntas
+                questionsList.innerHTML = '';
+                const questionsArray = questionText.split('\n').filter(q => q.trim().length > 5);
+                questionsArray.forEach(q => {
+                    if(q.match(/^\d+\./)) { // Filtra solo líneas que parecen preguntas numeradas
+                        const listItem = document.createElement('li');
+                        listItem.className = 'mt-1';
+                        listItem.textContent = q.replace(/^\d+\.\s*/, ''); // Elimina el número para la lista HTML
+                        questionsList.appendChild(listItem);
+                    }
+                });
+                
+                // 2. Generar Audio (TTS)
+                btn.textContent = '✨ Generando Audio...';
+                
+                const audioPrompt = `Di con voz informativa la siguiente frase: ${questionText}`;
+                
+                const audioPayload = {
+                    contents: [{ parts: [{ text: audioPrompt }] }],
+                    generationConfig: {
+                        responseModalities: ["AUDIO"],
+                        speechConfig: {
+                            voiceConfig: { prebuiltVoiceConfig: { voiceName: "Charon" } }
+                        }
+                    },
+                };
+                
+                const audioResponse = await fetchWithRetry(ttsGenerationUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(audioPayload)
+                });
+                
+                if (!audioResponse.ok) throw new Error("Fallo en la generación de audio.");
+                
+                const audioResult = await audioResponse.json();
+                    const audioPart = audioResult.candidates?.[0]?.content?.parts?.[0];
+
+                if (audioPart && audioPart.inlineData) {
+                    const audioData = audioPart.inlineData.data;
+                    const mimeType = audioPart.inlineData.mimeType;
+                    
+                    const sampleRateMatch = mimeType.match(/rate=(\d+)/);
+                    if (!sampleRateMatch) throw new Error("No se pudo obtener la tasa de muestreo.");
+
+                    const sampleRate = parseInt(sampleRateMatch[1], 10);
+                    const pcmData = base64ToArrayBuffer(audioData);
+                    const pcm16 = new Int16Array(pcmData);
+                    const wavBlob = pcmToWav(pcm16, sampleRate);
+                    
+                    // 3. Reproducir Audio
+                    playAudio(wavBlob);
+                } else {
+                    throw new Error("Respuesta de audio inválida.");
+                }
+
+
+            } catch (error) {
+                console.error("Error en la función de ejercicios:", error);
+                questionsList.innerHTML = `<li class="text-red-400">Error: ${error.message}</li>`;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '✨ Generar y Leer Preguntas Clave (TTS)';
+            }
+        }
+        
+        /**
+         * Analiza el resumen y genera conceptos clave (Feature 3).
+         */
+        async function analyzeConcepts() {
+            const summaryText = document.getElementById('summary-content').textContent;
+            const outputDiv = document.getElementById('concepts-output');
+            const loadingDiv = document.getElementById('concepts-loading');
+            const btn = document.getElementById('btn-analyze-concepts');
+
+            if (summaryText.includes('Sube un archivo') || summaryText.includes('Error')) {
+                alert('Por favor, sube un material de estudio y espera que se genere el resumen primero.');
+                return;
+            }
+
+            btn.disabled = true;
+            loadingDiv.classList.remove('hidden');
+            outputDiv.innerHTML = '';
+
+            const generationUrl = `https://generativelanguage.googleapis.com/v1beta/models/${LLM_TEXT_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+            
+            const prompt = `Analiza el siguiente resumen y extrae los 5 conceptos técnicos más importantes. Para cada concepto, proporciona una 'definicion' concisa y un 'ejemplo' práctico o ilustrativo, ambos en español. Responde ÚNICAMENTE con un array JSON. Resumen: \n\n${summaryText}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "ARRAY",
+                            items: {
+                            type: "OBJECT",
+                            properties: {
+                                "concepto": { "type": "STRING", "description": "El término técnico o clave." },
+                                "definicion": { "type": "STRING", "description": "Una definición breve y clara." },
+                                "ejemplo": { "type": "STRING", "description": "Un ejemplo práctico." }
+                            },
+                            "propertyOrdering": ["concepto", "definicion", "ejemplo"]
+                        }
+                    }
+                }
+            };
+
+            try {
+                const response = await fetchWithRetry(generationUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) throw new Error("Fallo en la generación de conceptos.");
+                
+                const result = await response.json();
+                const jsonText = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                
+                if (!jsonText) throw new Error("La IA no devolvió un JSON válido.");
+
+                const concepts = JSON.parse(jsonText);
+                
+                if (!Array.isArray(concepts) || concepts.length === 0) throw new Error("La IA no generó el array de conceptos.");
+                
+                concepts.forEach(item => {
+                    const card = document.createElement('div');
+                    card.className = 'concept-card bg-gray-700 p-4 rounded-lg shadow-md transition hover:shadow-lg';
+                    card.innerHTML = `
+                        <p class="text-lg font-bold text-secondary mb-1">${item.concepto}</p>
+                        <p class="text-sm text-gray-300"><span class="font-semibold text-accent-green">Definición:</span> ${item.definicion}</p>
+                        <p class="text-sm mt-1 text-gray-300"><span class="font-semibold text-accent-green">Ejemplo:</span> ${item.ejemplo}</p>
+                    `;
+                    outputDiv.appendChild(card);
+                });
+
+            } catch (error) {
+                console.error("Error al analizar conceptos:", error);
+                outputDiv.innerHTML = `<div class="bg-red-900 text-red-400 p-4 rounded-lg">Error: No se pudo analizar los conceptos. El resumen puede ser demasiado corto o el formato JSON falló. Detalle: ${error.message}</div>`;
+            } finally {
+                btn.disabled = false;
+                loadingDiv.classList.add('hidden');
+            }
+        }
+
+
+        /**
+         * Controla qué pestaña de contenido está visible.
+         */
+        function setActiveTab(tabId) {
+            const tabs = ['summary', 'reinforcement'];
+            
+            tabs.forEach(id => {
+                const tabButton = document.getElementById(`tab-${id}`);
+                const tabContent = document.getElementById(`content-${id}`);
+
+                if (id === tabId) {
+                    tabButton.classList.add('text-accent-green', 'border-accent-green');
+                    tabButton.classList.remove('text-gray-400', 'border-transparent');
+                    tabContent.classList.remove('hidden');
+                } else {
+                    tabButton.classList.remove('text-accent-green', 'border-accent-green');
+                    tabButton.classList.add('text-gray-400', 'border-transparent');
+                    tabContent.classList.add('hidden');
+                }
+            });
+        }
+
+        // Inicializar la pestaña y el chat al cargar
+        document.addEventListener('DOMContentLoaded', () => {
+            setActiveTab('summary');
+            // Inicializar el chat minimizado
+            toggleChat(true); 
+        });
+
+    </script>
+</body>
+</html>
